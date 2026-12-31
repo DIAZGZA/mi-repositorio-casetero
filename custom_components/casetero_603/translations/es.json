@@ -3,14 +3,14 @@
     "step": {
       "user": {
         "title": "Configurar El Casetero 603",
-        "description": "Introduce el número de poste o parada de autobús de Zaragoza para monitorizar los minutos restantes.",
+        "description": "Introduce el número de poste de la parada. La 603 (El Casetero) es interurbana: usa el poste 'rural-…' (p. ej. rural-220). Si pones solo dígitos se asume interurbano (rural-). Para una parada urbana usa 'tuzsa-…'.",
         "data": {
-          "stop_id": "Número de Parada / Poste"
+          "stop_id": "Poste (rural-220, tuzsa-1246 o solo dígitos)"
         }
       }
     },
     "error": {
-      "invalid_stop_id": "El número de parada debe contener solo dígitos numéricos."
+      "invalid_stop_id": "Pon solo dígitos, o el poste con prefijo: rural-220 (interurbano) o tuzsa-1246 (urbano)."
     }
   }
 }

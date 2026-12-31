@@ -44,7 +44,7 @@ Se configura **desde la interfaz**, no por YAML:
 
 1. **Ajustes → Dispositivos y servicios → Añadir integración**.
 2. Busca **"Línea 603 El Casetero Zaragoza"**.
-3. Introduce el **número de poste/parada** (solo dígitos). Puedes repetir el proceso para varias paradas.
+3. Introduce el **poste** de la parada. La **603 es interurbana (Consorcio/CTAZ)**, así que su poste es **`rural-…`** (p. ej. `rural-220`). Si pones solo dígitos se asume interurbano (`rural-`); para una parada urbana usa `tuzsa-…`. Puedes repetir el proceso para varias paradas.
 
 Se creará una entidad por parada: `sensor.casetero_parada_<nº>`.
 

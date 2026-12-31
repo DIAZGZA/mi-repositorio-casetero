@@ -17,7 +17,14 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .const import CONF_STOP_ID, DOMAIN, LINEAS, POSTE_URL, SCAN_INTERVAL_SECONDS
+from .const import (
+    CONF_STOP_ID,
+    DEFAULT_PREFIX,
+    DOMAIN,
+    LINEAS,
+    POSTE_URL,
+    SCAN_INTERVAL_SECONDS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 SCAN_INTERVAL = timedelta(seconds=SCAN_INTERVAL_SECONDS)
@@ -46,11 +53,14 @@ class CaseteroCoordinator(DataUpdateCoordinator):
             update_interval=SCAN_INTERVAL,
         )
         self._stop_id = stop_id
+        # Si el usuario pone solo dígitos, anteponemos el prefijo por defecto
+        # (rural- para interurbanos como la 603). Si ya trae prefijo, se respeta.
+        self._poste = stop_id if "-" in stop_id else f"{DEFAULT_PREFIX}-{stop_id}"
         self._session = async_get_clientsession(hass)
 
     async def _async_update_data(self) -> dict:
         """Descarga y procesa los tiempos del poste (asíncrono, sin bloqueo)."""
-        url = POSTE_URL.format(stop_id=self._stop_id)
+        url = POSTE_URL.format(poste=self._poste)
         try:
             async with self._session.get(
                 url,

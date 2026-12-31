@@ -1,4 +1,6 @@
 """Flujo de configuración para el Casetero 603."""
+import re
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
@@ -15,9 +17,11 @@ class Casetero603ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
         
         if user_input is not None:
-            stop_id = user_input[CONF_STOP_ID].strip()
-            
-            if not stop_id.isdigit():
+            stop_id = user_input[CONF_STOP_ID].strip().lower()
+
+            # Acepta solo dígitos (se asume interurbano 'rural-') o el id con
+            # prefijo: 'rural-220' (interurbano) o 'tuzsa-1246' (urbano).
+            if not re.fullmatch(r"(?:(?:tuzsa|rural)-)?\d+", stop_id):
                 errors["base"] = "invalid_stop_id"
             else:
                 # Evita que el usuario configure la misma parada dos veces
