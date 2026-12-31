@@ -1,53 +1,31 @@
-# 🚌 El Casetero (Línea 603) - Zaragoza para Home Assistant
+# 🚌 El Casetero (Línea 603) — Zaragoza para Home Assistant
 
-Esta integración te permite realizar un seguimiento en tiempo real y diferido de los horarios de la **Línea 603 (Zaragoza - Casetas)**, operada por el Consorcio de Transportes del Área de Zaragoza (CTAAZ).
+Consulta los tiempos de paso del autobús **Línea 603 (Zaragoza ⇄ Casetas), "El Casetero"** (y su refuerzo **613**) en una parada concreta, a partir de los **datos abiertos del Ayuntamiento de Zaragoza**.
 
-Evita perder el autobús teniendo siempre a mano el próximo horario de salida directamente en los paneles de tu casa.
-
----
-
-## ✨ Características principales
-
-* **Próximo autobús:** Muestra de forma dinámica la hora de la siguiente salida programada según el momento del día.
-* **Parrilla completa:** Guarda en los atributos del sensor todos los horarios de la jornada actual (útil para crear tarjetas personalizadas).
-* **Gestión de fin de servicio:** Cambia automáticamente el estado a "Fin del servicio" cuando pasa el último autobús de la noche.
+Crea un sensor por parada con los **minutos hasta el próximo autobús** y, en sus atributos, las próximas llegadas, para tus automatizaciones y paneles.
 
 ---
 
-## 🛠️ Instalación rápida a través de HACS
+## ✨ Características
 
-Para añadir este repositorio a tu Home Assistant sigue estos pasos:
-
-1. Entra en el panel de **HACS** en tu Home Assistant.
-2. Haz clic en los **tres puntos verticales** de la esquina superior derecha y selecciona **Repositorios personalizados**.
-3. Pega la URL de este repositorio de GitHub.
-4. En la sección *Categoría*, selecciona **Integración**.
-5. Haz clic en **Añadir**.
-6. Busca la integración como `Línea 603 El Casetero Zaragoza` e instálala.
-7. **Reinicia** Home Assistant para aplicar los cambios.
+* **Próximo autobús:** el estado del sensor muestra los minutos hasta el próximo 603/613.
+* **Atributos:** `proximas_llegadas`, `destino_inmediato`, `parada_solicitada`, `actualizado_en`.
+* **Asíncrono:** `DataUpdateCoordinator` + `aiohttp`, sin bloqueos.
 
 ---
 
-## ⚙️ Configuración básica
+## 🛠️ Instalación (Marketplace nativo)
 
-Una vez instalado mediante HACS, añade la siguiente configuración en tu archivo `configuration.yaml` y reinicia de nuevo:
+> En Home Assistant **2026.11+** HACS fue reemplazado por el **Marketplace** integrado.
 
-```yaml
-sensor:
-  - platform: casetero_603
-```
+1. **Ajustes → Marketplace → ⋮ → Repositorios personalizados**.
+2. Pega la URL de este repositorio, categoría **Integración**, y **Descarga**.
+3. **Reinicia** Home Assistant.
+
+## ⚙️ Configuración
+
+Desde la interfaz (no por YAML): **Ajustes → Dispositivos y servicios → Añadir integración → "Línea 603 El Casetero Zaragoza"** e introduce el **número de poste/parada**. Se crea `sensor.casetero_parada_<nº>`.
 
 ---
 
-## 📊 Ejemplo de Tarjeta para tu Interfaz (Lovelace)
-
-Puedes usar una tarjeta tipo `Markdown` en tu panel para visualizar los próximos autobuses de forma elegante utilizando plantillas:
-
-```yaml
-type: markdown
-title: "🚍 Próximo Casetero 603"
-content: >
-  El próximo autobús sale a las: **{{ states('sensor.casetero_603_zaragoza') }}**
-  
-  *Última actualización de la parrilla: {{ state_attr('sensor.casetero_603_zaragoza', 'actualizado_en') | as_timestamp | timestamp_custom('%H:%M') }}*
-```
+> ⚠️ La 603 es **interurbana (CTAZ/Avanza)**; la API municipal de tiempos cubre sobre todo paradas urbanas y es **intermitente**. Consulta el `README` para más detalle.

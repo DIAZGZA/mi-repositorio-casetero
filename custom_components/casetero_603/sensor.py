@@ -1,83 +1,136 @@
 """Plataforma de sensores para el Casetero 603."""
-from datetime import datetime
+from __future__ import annotations
+
+from datetime import datetime, timedelta
 import logging
-import requests
+
+import aiohttp
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import (
+    CoordinatorEntity,
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
 
-from .const import CONF_STOP_ID
+from .const import CONF_STOP_ID, DOMAIN, LINEAS, POSTE_URL, SCAN_INTERVAL_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
+SCAN_INTERVAL = timedelta(seconds=SCAN_INTERVAL_SECONDS)
+
+
+def _to_min(valor) -> int | None:
+    """Normaliza un tiempo ('5', '5 min', '5 minutos') a minutos enteros; None si no aplica."""
+    if valor is None:
+        return None
+    texto = str(valor).strip().lower()
+    if not texto or any(clave in texto for clave in ("sin", "fin", "no ")):
+        return None
+    digitos = "".join(ch for ch in texto if ch.isdigit())
+    return int(digitos) if digitos else None
+
+
+class CaseteroCoordinator(DataUpdateCoordinator):
+    """Coordina de forma centralizada la descarga de tiempos de un poste."""
+
+    def __init__(self, hass: HomeAssistant, stop_id: str) -> None:
+        """Inicializa el coordinador para una parada concreta."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_{stop_id}",
+            update_interval=SCAN_INTERVAL,
+        )
+        self._stop_id = stop_id
+        self._session = async_get_clientsession(hass)
+
+    async def _async_update_data(self) -> dict:
+        """Descarga y procesa los tiempos del poste (asíncrono, sin bloqueo)."""
+        url = POSTE_URL.format(stop_id=self._stop_id)
+        try:
+            async with self._session.get(
+                url,
+                headers={"Accept": "application/json"},
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as resp:
+                resp.raise_for_status()
+                data = await resp.json(content_type=None)
+        except Exception as err:  # noqa: BLE001
+            raise UpdateFailed(
+                f"Error consultando el poste {self._stop_id}: {err}"
+            ) from err
+
+        if isinstance(data, dict) and data.get("error"):
+            raise UpdateFailed(f"La API de Zaragoza devolvió: {data['error']}")
+
+        destinos = data.get("destinos", []) if isinstance(data, dict) else []
+        buses: list[dict] = []
+        for dest in destinos:
+            linea = str(dest.get("linea", ""))
+            if not any(objetivo in linea for objetivo in LINEAS):
+                continue
+            texto = dest.get("minutos", dest.get("primero"))
+            buses.append(
+                {
+                    "linea": linea,
+                    "destino": dest.get("destino"),
+                    "minutos": _to_min(texto),
+                    "texto": texto,
+                }
+            )
+        buses.sort(key=lambda b: (b["minutos"] is None, b["minutos"] or 999))
+        return {"buses": buses, "actualizado_en": datetime.now().isoformat()}
+
 
 async def async_setup_entry(
-    hass: HomeAssistant, 
-    config_entry: ConfigEntry, 
-    async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    config_entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Configura el sensor basándose en la entrada de configuración gráfica."""
     stop_id = config_entry.data[CONF_STOP_ID]
-    async_add_entities([CaseteroParadaSensor(hass, stop_id)], True)
+    coordinator = CaseteroCoordinator(hass, stop_id)
+    await coordinator.async_config_entry_first_refresh()
+    async_add_entities([CaseteroParadaSensor(coordinator, stop_id)])
 
-class CaseteroParadaSensor(SensorEntity):
+
+class CaseteroParadaSensor(CoordinatorEntity, SensorEntity):
     """Representación del tiempo de espera en una parada del Casetero."""
 
-    def __init__(self, hass, stop_id):
-        self.hass = hass
+    _attr_icon = "mdi:bus-clock"
+
+    def __init__(self, coordinator: CaseteroCoordinator, stop_id: str) -> None:
+        """Inicializa el sensor de la parada."""
+        super().__init__(coordinator)
         self._stop_id = stop_id
-        self._attr_native_value = "Desconocido"
-        self._attr_extra_state_attributes = {}
         self._attr_name = f"Casetero Parada {stop_id}"
         self._attr_unique_id = f"casetero_603_{stop_id}"
-        self._attr_icon = "mdi:bus-clock"
 
-    def _fetch_data(self):
-        """Llamada síncrona segura ejecutada fuera del hilo principal."""
-        url = f"https://zaragoza.es{self._stop_id}"
-        headers = {"Accept": "application/json", "User-Agent": "HomeAssistant-Casetero"}
-        return requests.get(url, headers=headers, timeout=10)
+    @property
+    def native_value(self) -> str:
+        """Minutos hasta el próximo autobús de la línea 603/613."""
+        buses = (self.coordinator.data or {}).get("buses", [])
+        if not buses:
+            return "Sin autobuses"
+        primero = buses[0]
+        if primero["minutos"] is not None:
+            return f"{primero['minutos']} min"
+        return primero["texto"] or "Desconocido"
 
-    async def async_update(self) -> None:
-        """Consulta los minutos restantes de forma asíncrona."""
-        try:
-            # Ejecuta la petición HTTP en un hilo secundario para evitar bloquear Home Assistant
-            response = await self.hass.async_add_executor_job(self._fetch_data)
-            
-            if response.status_code == 200:
-                data = response.json()
-                destinos = data.get("destinos", [])
-                
-                buses_filtrados = [
-                    d for d in destinos 
-                    if "603" in d.get("linea", "") or "613" in d.get("linea", "")
-                ]
-
-                if buses_filtrados:
-                    buses_filtrados.sort(key=lambda x: int(x.get("minutos", 999)))
-                    primer_bus = buses_filtrados[0]
-                    
-                    self._attr_native_value = f"{primer_bus.get('minutos')} min"
-                    self._attr_extra_state_attributes = {
-                        "parada_solicitada": self._stop_id,
-                        "destino_inmediato": primer_bus.get("destino"),
-                        "proximas_llegadas": [
-                            f"Línea {b.get('linea')} dir. {b.get('destino')}: {b.get('minutos')} min" 
-                            for b in buses_filtrados
-                        ],
-                        "actualizado_en": datetime.now().isoformat()
-                    }
-                else:
-                    self._attr_native_value = "Sin autobuses"
-                    self._attr_extra_state_attributes = {
-                        "parada_solicitada": self._stop_id,
-                        "info": "No se aproximan autobuses de la línea 603/613 en las próximas horas."
-                    }
-            else:
-                _LOGGER.error("La API de Zaragoza devolvió un código de error: %s", response.status_code)
-                self._attr_native_value = "Error API"
-
-        except Exception as e:
-            _LOGGER.error("Error al actualizar la parada %s: %s", self._stop_id, e)
-            self._attr_native_value = "Error de Red"
+    @property
+    def extra_state_attributes(self) -> dict:
+        """Atributos enriquecidos con el detalle de las próximas llegadas."""
+        data = self.coordinator.data or {}
+        buses = data.get("buses", [])
+        return {
+            "parada_solicitada": self._stop_id,
+            "destino_inmediato": buses[0]["destino"] if buses else None,
+            "proximas_llegadas": [
+                f"Línea {b['linea']} dir. {b['destino']}: {b['texto']}" for b in buses
+            ],
+            "actualizado_en": data.get("actualizado_en"),
+        }
